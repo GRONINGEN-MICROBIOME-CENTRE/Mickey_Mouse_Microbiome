@@ -1,0 +1,113 @@
+---
+title: "Mixed models"
+output: html_notebook
+---
+
+```{r setup, include = FALSE}
+# Shared set-up (00_setup.R): DATA_DIR and CODE_DIR, core packages, dplyr verbs,
+# mixed_models(), the legend-number helpers and prepare_infant_data().
+# To run on another machine, edit DATA_DIR in 00_setup.R (see README).
+source("00_setup.R")
+```
+
+```{r}
+library(writexl)
+
+# Phenotypes tested in every screen below.
+PHENO_LIST <- c("prolonged_rupt", "mmpercentage", "surgery", "ab48", "apgar_1",
+                "apgar_5", "multiple", "delivery_md", "maternal_atb", "mother_st_com",
+                "placenta_ab", "pe_hellp", "maternal_infect", "mother_b_hem",
+                "antibiotic_sample", "probiotic_sample", "ga_exact", "bw", "nec",
+                "sex", "admissiontime", "tpn_days", "sip", "sepsis_culture",
+                "pda_sign", "mortality", "week", "probiotics", "SGA",
+                "LGA", "FGR", "TFEF_B", "TFEF", "ivh", "abtx")
+
+# run_screens(): the four mixed-model screens on one prepared dataset.
+#   species  - CLR-transformed species abundances vs phenotypes
+#   pcs      - PCoA axes 1-20 vs phenotypes
+#   alpha    - Shannon, Simpson and richness vs phenotypes
+#   taxa_pc  - CLR-transformed species abundances vs PCoA axes 1-20
+# Each result is written to <prefix>_<suffix>.txt in DATA_DIR. `which` selects
+# the screens to run; every model is
+#   feature ~ Clean_reads_P1 + DNA_conc + Postnatal_Age + phenotype + (1|MM_ID)
+run_screens <- function(d, files, which = names(files)) {
+  out <- list()
+  if ("species" %in% which)
+    out$species <- mixed_models(d$metadata_infant, "ID", d$taxa_sp_filt_CLR, PHENO_LIST)
+  if ("pcs" %in% which)
+    out$pcs     <- mixed_models(d$metadata_infant, "ID", d$mypcoa_df_CLR, PHENO_LIST)
+  if ("alpha" %in% which)
+    out$alpha   <- mixed_models(d$metadata_infant, "ID", d$my_alpha_diversity, PHENO_LIST)
+  if ("taxa_pc" %in% which)
+    out$taxa_pc <- mixed_models(d$phenos_imputed_div_pc_CLR, "ID", d$taxa_sp_filt_CLR,
+                                paste0("PC", 1:20))
+  for (nm in names(out)) {
+    write.table(out[[nm]], files[[nm]], sep = "\t", row.names = FALSE, quote = FALSE)
+    cat(sprintf("✓ %-8s %6d rows -> %s\n", nm, nrow(out[[nm]]), files[[nm]]))
+  }
+  invisible(out)
+}
+```
+
+```{r}
+# ══════════════════════════════════════════════════════════════════════════════
+# 1. All infant samples, probiotic species RETAINED (data as in Figure 1)
+# ══════════════════════════════════════════════════════════════════════════════
+dat_all <- prepare_infant_data(metadata_file = METADATA_FILE,
+                               remove_probiotics = FALSE)
+
+res_all <- run_screens(dat_all, files = c(
+  species = "taxa_sp_mixed_all.txt",
+  pcs     = "mypcoa_df_CLR_complete.txt",
+  alpha   = "alpha_diversity.txt"))
+```
+
+```{r}
+# ══════════════════════════════════════════════════════════════════════════════
+# 2. All infant samples, probiotic species REMOVED (data as in Figure 2)
+# ══════════════════════════════════════════════════════════════════════════════
+# taxa_sp_mixed_all_nopbtx.txt is read by Supplementary Figure 2b.
+dat_nopbtx <- prepare_infant_data(metadata_file = METADATA_FILE,
+                                  remove_probiotics = TRUE)
+
+res_nopbtx <- run_screens(dat_nopbtx, files = c(
+  species = "taxa_sp_mixed_all_nopbtx.txt",
+  pcs     = "mypcoa_df_CLR_nopbtx.txt",
+  alpha   = "alpha_diversity_nopbtx.txt",
+  taxa_pc = "taxa_sp_PC_nopbtx.txt"))
+```
+
+```{r}
+# ══════════════════════════════════════════════════════════════════════════════
+# 3. Pre-NEC samples, probiotic species REMOVED (data as in Figure 3)
+# ══════════════════════════════════════════════════════════════════════════════
+# Post-NEC samples are removed; samples taken before or on the day of onset and
+# all samples of infants without NEC are kept.
+# taxa_sp_mixed_all_nopbtx_prenec.txt is read by Figure 3c.
+dat_prenec <- prepare_infant_data(metadata_file = METADATA_FILE,
+                                  remove_probiotics = TRUE, pre_nec = TRUE)
+
+res_prenec <- run_screens(dat_prenec, files = c(
+  species = "taxa_sp_mixed_all_nopbtx_prenec.txt",
+  pcs     = "mypcoa_df_CLR_nopbtx_prenec.txt",
+  alpha   = "alpha_diversity_nopbtx_prenec.txt",
+  taxa_pc = "taxa_sp_PC_prenec.txt"))
+```
+
+```{r}
+# ══════════════════════════════════════════════════════════════════════════════
+# Overview: samples, infants and tests per screen
+# ══════════════════════════════════════════════════════════════════════════════
+overview <- purrr::imap_dfr(
+  list(all = list(dat_all, res_all), nopbtx = list(dat_nopbtx, res_nopbtx),
+       prenec = list(dat_prenec, res_prenec)),
+  function(x, nm) purrr::imap_dfr(x[[2]], function(r, screen) tibble::tibble(
+    dataset   = nm, screen = screen,
+    n_samples = nrow(x[[1]]$metadata_infant),
+    n_infants = dplyr::n_distinct(x[[1]]$metadata_infant$MM_ID),
+    n_features = dplyr::n_distinct(r$Bug), n_phenotypes = dplyr::n_distinct(r$Pheno),
+    n_tests   = nrow(dplyr::distinct(r, Bug, Pheno)),
+    n_FDR05   = sum(r$FDR < 0.05, na.rm = TRUE))))
+print(as.data.frame(overview), row.names = FALSE)
+write.table(overview, "mixed_models_overview.txt", sep = "\t", row.names = FALSE, quote = FALSE)
+```
