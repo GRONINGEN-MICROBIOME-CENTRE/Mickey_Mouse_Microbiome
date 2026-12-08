@@ -575,7 +575,17 @@ read_mi_pairs <- function(file, sgb_name) {
 
 strain_long <- map2_dfr(names(sgb_files), unname(sgb_files), read_mi_pairs) %>%
   mutate(SGB   = factor(SGB,   levels = unname(sgb_files)),
-         Group = factor(Group, levels = c("Related", "Unrelated")))
+         Group = factor(Group, levels = c("Related", "Unrelated"))
+         
+fam_lookup <- metadata %>%
+  transmute(ID = as.character(ID), family_group = as.character(family_group))
+strain_long <- strain_long %>%
+  left_join(fam_lookup, by = c("ID1" = "ID")) %>% dplyr::rename(fam_1 = family_group) %>%
+  left_join(fam_lookup, by = c("ID2" = "ID")) %>% dplyr::rename(fam_2 = family_group) %>%
+  filter(!is.na(fam_1), !is.na(fam_2)) %>%
+  mutate(Group = factor(ifelse(fam_1 == fam_2, "Related", "Unrelated"),
+                        levels = c("Related", "Unrelated"))) %>%
+  select(-fam_1, -fam_2)
 
 # sanity check vs n_related in the CSV  (SGB1815 should read 14 / 952)
 strain_long %>% count(SGB, Group) %>%
@@ -657,181 +667,166 @@ legend_out("Fig 2d — summary CSV",
 ```
 
 ```{r}
-# =============================================================================
-# SGB10068 — three-group cohort division based on maternal sample availability
-# and strain sharing
-# =============================================================================
+# ════════════════════════════════════════════════════════════════════════
+# Figure 2D — mother–infant strain distances, Related vs Unrelated
+# ════════════════════════════════════════════════════════════════════════
+library(tidyverse)
+count <- dplyr::count          # plyr also exports count(); pin to dplyr
 
-sgb <- readRDS("t__SGB10068.rds")
-
-# ── Step 1: Extract all infant MM_IDs present in the dataset ─────────────────
-all_infant_mmids <- unique(c(
-  as.character(sgb$MM_ID_short_1[sgb$Type_1 == "infant"]),
-  as.character(sgb$MM_ID_short_2[sgb$Type_2 == "infant"])
-))
-all_infant_mmids <- all_infant_mmids[!is.na(all_infant_mmids)]
-cat(sprintf("Total infants in dataset: %d\n", length(all_infant_mmids)))
-
-# ── Step 2: Infants with a related maternal sample ────────────────────────────
-# mother_infant == "yes"  → one side maternal, one infant
-# related       == "related" → same family (excludes unrelated cross-type pairs)
-
-related_mi <- sgb[sgb$mother_infant == "yes" & sgb$related == "related", ]
-
-infant_mm_related <- unique(c(
-  as.character(related_mi$MM_ID_short_1[related_mi$Type_1 == "infant"]),
-  as.character(related_mi$MM_ID_short_2[related_mi$Type_2 == "infant"])
-))
-infant_mm_related <- infant_mm_related[!is.na(infant_mm_related)]
-cat(sprintf("Infants with a related maternal sample: %d\n",
-            length(infant_mm_related)))
-
-# ── Step 3: Infants with strain sharing in >= 1 related mother-infant pair ────
-related_mi_sharing <- related_mi[related_mi$Strain_sharing == "yes", ]
-
-infant_mm_sharing <- unique(c(
-  as.character(related_mi_sharing$MM_ID_short_1[related_mi_sharing$Type_1 == "infant"]),
-  as.character(related_mi_sharing$MM_ID_short_2[related_mi_sharing$Type_2 == "infant"])
-))
-infant_mm_sharing <- infant_mm_sharing[!is.na(infant_mm_sharing)]
-cat(sprintf("Infants with strain sharing (>= 1 sample): %d\n",
-            length(infant_mm_sharing)))
-
-# ── Step 4: Assign groups ─────────────────────────────────────────────────────
-# Group C: related maternal sample AND strain sharing detected in >= 1 pair
-# Group B: related maternal sample BUT no strain sharing detected
-# Group A: no related maternal sample (SGB absent in mother, or no maternal sample)
-
-sgb_groups <- data.frame(
-  MM_ID = all_infant_mmids,
-  stringsAsFactors = FALSE
-) %>%
+# ── Per-SGB summary table (FDR per species) ───────────────────────────────
+distances <- read_csv("Strain_transmission_mickey_mouse(all_species_related_versus_unre).csv") %>%
+  filter(
+    !is.na(SGB),
+    !str_starts(SGB, "\\*"),
+    !str_starts(SGB, "Showing"),
+    !is.na(median_related),
+    !is.na(median_unrelated),
+    n_related > 10
+  ) %>%
   mutate(
-    MM_ID              = as.character(MM_ID),
-    has_maternal_sample = MM_ID %in% infant_mm_related,
-    has_strain_sharing  = MM_ID %in% infant_mm_sharing,
-    sgb10068_group = case_when(
-      has_strain_sharing  ~ "C_strain_sharing",
-      has_maternal_sample ~ "B_maternal_no_sharing",
-      TRUE                ~ "A_no_maternal_sample"
+    SGB = recode(SGB,
+      "t__SGB1815"  = "Phocaeicola dorei",
+      "t__SGB10068" = "Escherichia coli",
+      "t__SGB8002"  = "Streptococcus thermophilus",
+      "t__SGB17248" = "Bifidobacterium longum"
     )
   )
 
-cat("\n=== Group sizes (infants in SGB10068 pairwise file) ===\n")
-print(table(sgb_groups$sgb10068_group))
+# ── DistMat sources for the four focal species ────────────────────────────
+sgb_files <- c(
+  "t__SGB1815_DistMat.txt"  = "Phocaeicola dorei",
+  "t__SGB10068_DistMat.txt" = "Escherichia coli",
+  "t__SGB8002_DistMat.txt"  = "Streptococcus thermophilus",
+  "t__SGB17248_DistMat.txt" = "Bifidobacterium longum"
+)
 
-# ── Step 5: nGD summary by group (sanity check) ───────────────────────────────
-# nGD should be very low (< ~0.01) for strain-sharing pairs, high for unrelated.
+# ── one DistMat -> long mother–infant pairwise table (dup-safe) ───────────
+# IDs: {M|B}{family}_{tp}_{well}. M = maternal, B = infant. Relatedness is
+# NOT taken from the ID digits here (twins and siblings carry different
+# digits); it is assigned from metadata family_group below.
+read_mi_pairs <- function(file, sgb_name) {
+  ids <- scan(file, what = "", sep = "\t", nlines = 1, quiet = TRUE)   # column IDs
+  raw <- read.table(file, header = FALSE, sep = "\t", skip = 1,
+                    check.names = FALSE, stringsAsFactors = FALSE)
+  labs <- raw[[1]]
+  m <- as.matrix(raw[, -1]); storage.mode(m) <- "numeric"
+  rownames(m) <- labs
+  colnames(m) <- ids
 
-nGD_summary <- related_mi %>%
-  mutate(
-    infant_MM_ID = case_when(
-      Type_1 == "infant" ~ as.character(MM_ID_short_1),
-      Type_2 == "infant" ~ as.character(MM_ID_short_2)
-    )
-  ) %>%
-  filter(!is.na(infant_MM_ID)) %>%
-  left_join(sgb_groups %>% select(MM_ID, sgb10068_group),
-            by = c("infant_MM_ID" = "MM_ID")) %>%
-  filter(!is.na(sgb10068_group)) %>%
-  group_by(sgb10068_group) %>%
-  summarise(
-    n_pairs    = n(),
-    median_nGD = median(nGD, na.rm = TRUE),
-    min_nGD    = min(nGD,    na.rm = TRUE),
-    max_nGD    = max(nGD,    na.rm = TRUE),
-    .groups    = "drop"
-  )
+  # drop any sample whose label is duplicated (matches the tree dedup step)
+  dup <- unique(labs[duplicated(labs)])
+  if (length(dup)) {
+    message(sgb_name, ": dropping ", length(dup),
+            " duplicated label(s): ", paste(dup, collapse = ", "))
+    m <- m[!rownames(m) %in% dup, !colnames(m) %in% dup, drop = FALSE]
+  }
 
-cat("\n=== nGD summary by group (related mother-infant pairs only) ===\n")
-print(nGD_summary)
+  m[upper.tri(m, diag = TRUE)] <- NA              # each pair once, drop self-pairs
 
-# ── Step 6: Merge into metadata_infant ───────────────────────────────────────
-# Infants not in the SGB10068 pairwise file at all (SGB absent in all their
-# samples and their mother's samples) will receive NA — relabelled below as
-# "A_no_maternal_sample" for consistency.
+  as.data.frame(as.table(m)) %>%
+    setNames(c("ID1", "ID2", "dist")) %>%
+    filter(!is.na(dist)) %>%
+    mutate(
+      ID1   = as.character(ID1), ID2 = as.character(ID2),
+      nGD   = dist / max(dist, na.rm = TRUE),       # normalise per SGB (all pairs)
+      type1 = str_sub(ID1, 1, 1), type2 = str_sub(ID2, 1, 1)
+    ) %>%
+    filter((type1 == "M" & type2 == "B") | (type1 == "B" & type2 == "M")) %>%
+    mutate(SGB = sgb_name) %>%
+    select(SGB, ID1, ID2, dist, nGD)
+}
 
-metadata_infant2 <- metadata_infant %>%
-  mutate(MM_ID = as.character(MM_ID)) %>%
-  left_join(
-    sgb_groups %>%
-      mutate(MM_ID = as.character(MM_ID)) %>%
-      select(MM_ID, sgb10068_group, has_maternal_sample, has_strain_sharing),
-    by = "MM_ID"
-  ) %>%
-  mutate(
-    sgb10068_group = if_else(is.na(sgb10068_group),
-                             "A_no_maternal_sample",
-                             sgb10068_group),
-    has_maternal_sample = if_else(is.na(has_maternal_sample),
-                                  FALSE, has_maternal_sample),
-    has_strain_sharing  = if_else(is.na(has_strain_sharing),
-                                  FALSE, has_strain_sharing),
-    # Ordered factor for clean plot ordering
-    sgb10068_group = factor(sgb10068_group,
-                            levels = c("A_no_maternal_sample",
-                                       "B_maternal_no_sharing",
-                                       "C_strain_sharing"),
-                            labels = c("No maternal sample",
-                                       "Maternal sample,\nno strain sharing",
-                                       "Maternal sample,\nstrain sharing"))
-  )
+strain_long <- map2_dfr(names(sgb_files), unname(sgb_files), read_mi_pairs)
 
-cat("\n=== Final group assignment across full metadata_infant ===\n")
-print(table(metadata_infant2$sgb10068_group, useNA = "ifany"))
+# ── Relatedness from metadata; drop samples without metadata (failed QC) ──
+fam_lookup <- metadata %>%
+  transmute(ID = as.character(ID), family_group = as.character(family_group))
 
-# ── Verify: inspect the qualifying sample-pairs for each group C infant ───────
-group_c_evidence <- related_mi_sharing %>%
-  mutate(
-    infant_MM_ID    = case_when(
-      Type_1 == "infant" ~ as.character(MM_ID_short_1),
-      Type_2 == "infant" ~ as.character(MM_ID_short_2)
-    ),
-    infant_sample   = case_when(
-      Type_1 == "infant" ~ Sample_ID_1,
-      Type_2 == "infant" ~ Sample_ID_2
-    ),
-    maternal_sample = case_when(
-      Type_1 == "maternal" ~ Sample_ID_1,
-      Type_2 == "maternal" ~ Sample_ID_2
-    ),
-    infant_timepoint = case_when(
-      Type_1 == "infant" ~ as.character(Timepoint_categorical_1),
-      Type_2 == "infant" ~ as.character(Timepoint_categorical_2)
-    )
-  ) %>%
-  filter(!is.na(infant_MM_ID)) %>%          # ← drops rows where neither side is infant
-  select(infant_MM_ID, infant_sample, infant_timepoint,
-         maternal_sample, nGD, Strain_sharing) %>%
-  arrange(infant_MM_ID, nGD)
+strain_long <- strain_long %>%
+  left_join(fam_lookup, by = c("ID1" = "ID")) %>% dplyr::rename(fam_1 = family_group) %>%
+  left_join(fam_lookup, by = c("ID2" = "ID")) %>% dplyr::rename(fam_2 = family_group) %>%
+  filter(!is.na(fam_1), !is.na(fam_2)) %>%
+  mutate(Group = ifelse(fam_1 == fam_2, "Related", "Unrelated")) %>%
+  select(-fam_1, -fam_2) %>%
+  mutate(SGB   = factor(SGB,   levels = unname(sgb_files)),
+         Group = factor(Group, levels = c("Related", "Unrelated")))
 
-cat("=== Sample-level evidence for group C infants ===\n")
-print(group_c_evidence)
+# ── Sanity check: plotted pairs must equal the pairs in the tested CSV ─────
+# Expected: P. dorei 14/910, E. coli 96/8199, S. thermophilus 12/1550,
+# B. longum 120/17863.
+check_2d <- strain_long %>%
+  count(SGB, Group) %>%
+  pivot_wider(names_from = Group, values_from = n, values_fill = 0) %>%
+  mutate(SGB = as.character(SGB)) %>%
+  left_join(distances %>% select(SGB, n_related, n_unrelated), by = "SGB") %>%
+  mutate(match = Related == n_related & Unrelated == n_unrelated)
+print(as.data.frame(check_2d), row.names = FALSE)
+if (!all(check_2d$match %in% TRUE))
+  warning("Plotted pair counts differ from the CSV used for the FDR stars.", call. = FALSE)
 
-# ── LEGEND NUMBERS: Fig. 2c (strain sharing) ──────────────────────────────────
-legend_out("Fig 2c — infants by E. coli strain-sharing group (infants in the SGB10068 pairwise file)",
-           sgb_groups %>% dplyr::count(sgb10068_group))
-legend_out("Fig 2c — related mother-infant sample pairs, by strain-sharing call (nGD range shows the threshold used)",
-           related_mi %>% dplyr::group_by(Strain_sharing) %>%
-             dplyr::summarise(n_pairs = dplyr::n(), min_nGD = min(nGD, na.rm = TRUE),
-                              max_nGD = max(nGD, na.rm = TRUE), .groups = "drop"))
-legend_out("Fig 2c — infants with >= 1 shared strain, as % of infants with a related maternal sample",
-           sprintf("%d of %d (%.1f%%)", length(infant_mm_sharing), length(infant_mm_related),
-                   100 * length(infant_mm_sharing) / max(1, length(infant_mm_related))))
+# ── FDR stars from the summary table (one per SGB) ────────────────────────
+# y placed ABOVE the top whisker so the star clears the box.
+sig_labels <- distances %>%
+  filter(SGB %in% unname(sgb_files)) %>%
+  mutate(SGB   = factor(SGB, levels = unname(sgb_files)),
+         label = case_when(FDR < 0.001 ~ "***", FDR < 0.01 ~ "**",
+                           FDR < 0.05  ~ "*",   TRUE ~ "")) %>%
+  filter(label != "") %>%
+  left_join(strain_long %>% group_by(SGB) %>%
+              summarise(y = max(nGD) * 1.12, .groups = "drop"), by = "SGB")
 
-# ── How many qualifying timepoints per group C infant? ────────────────────────
-cat("\n=== Number of strain-sharing timepoints per group C infant ===\n")
-group_c_evidence %>%
-  group_by(infant_MM_ID) %>%
-  summarise(
-    n_sharing_timepoints = n(),
-    min_nGD              = min(nGD),
-    max_nGD              = max(nGD),
-    timepoints           = paste(sort(as.numeric(infant_timepoint)), collapse = ", "),
-    .groups              = "drop"
-  ) %>%
-  arrange(min_nGD) %>%
-  print()
+# ── abbreviate species names (e.g. "P. dorei"); keep panel order ──────────
+abbr <- c("Phocaeicola dorei"          = "P. dorei",
+          "Escherichia coli"           = "E. coli",
+          "Streptococcus thermophilus" = "S. thermophilus",
+          "Bifidobacterium longum"     = "B. longum")
+
+strain_long <- strain_long %>% mutate(SGB = recode_factor(SGB, !!!abbr))
+sig_labels  <- sig_labels  %>% mutate(SGB = recode_factor(SGB, !!!abbr))
+
+# ── plot ──────────────────────────────────────────────────────────────────
+p_strain <- ggplot(strain_long, aes(Group, nGD, fill = Group)) +
+  geom_boxplot(width = 0.45, outlier.shape = NA, colour = "grey30", linewidth = 0.4) +
+  geom_jitter(aes(fill = Group), width = 0.12, shape = 21, size = 1.3,
+              stroke = 0.3, colour = "grey30", alpha = 0.6) +
+  geom_text(data = sig_labels, aes(x = 1.5, y = y, label = label),
+            inherit.aes = FALSE, size = 5, vjust = 0) +
+  facet_wrap(~ SGB, scales = "free_y", nrow = 1) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.18))) +
+  scale_fill_manual(values = c("Related" = "#1f77b4", "Unrelated" = "#a6cee3")) +
+  labs(x = NULL, y = "normalised phylogenetic distance (nGD)",
+       title = "Mothers share closer strains with their own infants") +
+  theme_classic(base_size = 12) +
+  theme(plot.title       = element_text(face = "bold"),
+        strip.background = element_blank(),
+        strip.text       = element_text(face = "bold.italic"),
+        legend.position  = "none")
+
+print(p_strain)
+ggsave("2D_strain_distance_boxplot.pdf", plot = p_strain, width = 9, height = 3.5)
+
+# ── LEGEND NUMBERS: Fig. 2d ───────────────────────────────────────────────────
+# Each point is a mother SAMPLE x infant SAMPLE pair, so one mother-infant dyad
+# can contribute many points. Report pairs AND the distinct people behind them.
+pairs_2d <- strain_long %>%
+  mutate(mother = ifelse(str_sub(ID1, 1, 1) == "M", ID1, ID2),
+         infant = ifelse(str_sub(ID1, 1, 1) == "B", ID1, ID2),
+         mother_ind = str_extract(mother, "^[A-Za-z][0-9]+"),
+         infant_ind = str_extract(infant, "^[A-Za-z][0-9]+"))
+legend_out("Fig 2d — points per species and group (sample pairs; distinct mothers; distinct infants; distinct dyads)",
+           pairs_2d %>% dplyr::group_by(SGB, Group) %>%
+             dplyr::summarise(n_sample_pairs = dplyr::n(),
+                              n_mothers = dplyr::n_distinct(mother_ind),
+                              n_infants = dplyr::n_distinct(infant_ind),
+                              n_dyads   = dplyr::n_distinct(paste(mother_ind, infant_ind)),
+                              .groups = "drop"))
+legend_out("Fig 2d — plotted pairs (metadata family_group, QC-passed samples) vs tested pairs (CSV)",
+           check_2d)
+legend_out("Fig 2d — summary CSV rows for the four plotted species (source of the FDR stars)",
+           distances %>% filter(SGB %in% unname(sgb_files)))
+legend_out("Fig 2d — summary CSV",
+           sprintf("species rows after filtering (n_related > 10): %d | columns: %s",
+                   nrow(distances), paste(colnames(distances), collapse = ", ")))
 ```
 
 ```{r}
