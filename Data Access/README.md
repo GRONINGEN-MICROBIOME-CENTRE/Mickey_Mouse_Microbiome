@@ -29,7 +29,7 @@ The Data Access Committee only reviews your request once it has **both** your EG
 
 While you wait for your EGA account:
 
-**a.** **a.** Read the **[NeoLifeS Mickey Mouse Data Access Agreement](Data_Transfer_agreement.docx)** (Word document, in this repository). Access is granted to qualified researchers under the terms of this agreement.
+**a.** Read the **[NeoLifeS Mickey Mouse Data Access Agreement](Data_Transfer_agreement.docx)** (Word document, in this repository). Access is granted to qualified researchers under the terms of this agreement.
 
 **b.** Fill in the **[Application Form: Data Access NeoLifeS Mickey Mouse Microbiome](https://docs.google.com/forms/d/e/1FAIpQLSeKkXmdJPxahME_-vfNl3v5MxFFe8IGGh9v-1UiPyP5P9eCjg/viewform)**.
 
