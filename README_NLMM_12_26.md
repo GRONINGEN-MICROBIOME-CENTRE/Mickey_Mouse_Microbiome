@@ -198,7 +198,7 @@ Upstream processing: as previously described on: https://github.com/GRONINGEN-MI
 
 # Data availability
 
-Quality-trimmed, human-decontaminated shotgun metagenomic sequencing data and acccompanying metadata are available through EGA (ADD LINK HERE)
+Quality-trimmed, human-decontaminated shotgun metagenomic sequencing data and acccompanying metadata are available through the European Genome-Phenome Archive, study ID: EGAS50000001819, dataset-ID: EGAD50000002636.
 
 
 ---
