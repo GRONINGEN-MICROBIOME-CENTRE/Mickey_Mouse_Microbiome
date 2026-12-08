@@ -171,7 +171,7 @@ The notebook is self-contained and also writes `mixed_models_overview.txt` (samp
 
 # Running the code
 
-1. Keep all notebooks, `00_setup.R` and `mixed_models.R` together in one folder (the repository root).
+1. Clone or download the whole repository and keep its folder structure. Ensure notebooks such as `00_setup.R` and `mixed_models.R` can be opened from any folder. 
 2. Set `DATA_DIR` in `00_setup.R` to the folder holding the input files, or set the environment variable `NEOLIFES_DATA_DIR`. All input paths are resolved relative to this folder, and all outputs are written to it. Every notebook reads the same metadata file, `metadata_sept.txt` (`METADATA_FILE` in `00_setup.R`), through `read_metadata()`, so all analyses start from identical sample annotations.
 3. Open each notebook from the repository root and run it from the top; the first chunk sources `00_setup.R`. Each notebook runs in a fresh R session. Run them in this order:
 

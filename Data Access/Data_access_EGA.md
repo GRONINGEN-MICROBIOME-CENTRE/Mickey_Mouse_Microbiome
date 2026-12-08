@@ -6,8 +6,8 @@ This page explains how to request and download the sample metadata and the quali
 
 | Dataset | Content | EGA accession |
 |---|---|---|
-| Metagenomic sequencing data | Raw shotgun metagenomic (MGS) reads, with human reads and adapters removed | [EGAD_XXXXXXXXXXX](https://ega-archive.org/datasets/EGAD_XXXXXXXXXXX) |
-| Metadata | Sample metadata and phenotypes | [EGAD_XXXXXXXXXXX](https://ega-archive.org/datasets/EGAD_XXXXXXXXXXX) |
+| Metagenomic sequencing data | Raw shotgun metagenomic (MGS) reads, with human reads and adapters removed | [EGAD50000002636]
+| Metadata | Sample metadata and phenotypes | [EGAS50000001819]
 
 ## How to get access: overview
 
@@ -29,7 +29,7 @@ The Data Access Committee only reviews your request once it has **both** your EG
 
 While you wait for your EGA account:
 
-**a.** Read the **[NeoLifeS Mickey Mouse Data Access Agreement](https://github.com/GRONINGEN-MICROBIOME-CENTRE/Mickey_Mouse_Microbiome/blob/main/EGA_NLMM_082026.docx)** (Word document, in this repository). Access is granted to qualified researchers under the terms of this agreement.
+**a.** Read the **[NeoLifeS Mickey Mouse Data Access Agreement](https://github.com/GRONINGEN-MICROBIOME-CENTRE/Mickey_Mouse_Microbiome/blob/main/Data_Transfer_agreement.docx)** (Word document, in this repository). Access is granted to qualified researchers under the terms of this agreement.
 
 **b.** Fill in the **[Application Form: Data Access NeoLifeS Mickey Mouse Microbiome](https://docs.google.com/forms/d/e/1FAIpQLSeKkXmdJPxahME_-vfNl3v5MxFFe8IGGh9v-1UiPyP5P9eCjg/viewform)**.
 
@@ -49,7 +49,7 @@ In the form you also confirm that:
 ## Step 3: Request access on EGA
 
 1. Log in to EGA.
-2. Go to the page of each dataset you need (see [Available data](#available-data)).
+2. Find the study ID: EGAS50000001819 and dataset-ID: EGAD50000002636.
 3. Click **Request Access**.
 
 ## What happens next
@@ -144,8 +144,8 @@ chmod 600 credential_file.json   # keep your password private
 pyega3 -cf credential_file.json datasets
 
 # Download a dataset
-pyega3 -cf credential_file.json fetch EGAD_XXXXXXXXXXX --output-dir NLMM_MGS
-pyega3 -cf credential_file.json fetch EGAD_XXXXXXXXXXX --output-dir NLMM_metadata
+pyega3 -cf credential_file.json fetch EGAD50000002636 --output-dir NLMM_MGS
+pyega3 -cf credential_file.json fetch EGAS50000001819 --output-dir NLMM_metadata
 ```
 
 > **Tip for HPC users:** if you cannot use `pip install`, clone the repository and run the client as a module:
@@ -160,6 +160,6 @@ pyega3 -cf credential_file.json fetch EGAD_XXXXXXXXXXX --output-dir NLMM_metadat
 
 If you use these data, please cite:
 
-> *[Reference to the NeoLifeS Mickey Mouse Microbiome paper will be added after publication.]*
+> *Klerk DH et al. Probiotics Influence Preterm Infant Gut Microbiome Composition and Functionality, Preprint*
 
 *Based on the Lifelines NEXT EGA access instructions by Sana Garmaeva and Trishla Sinha.*

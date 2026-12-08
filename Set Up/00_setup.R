@@ -24,7 +24,7 @@
 
 # ── 1. Paths ──────────────────────────────────────────────────────────────────
 DATA_DIR <- Sys.getenv("NEOLIFES_DATA_DIR",
-                       unset = "/Users/daphneklerk/Desktop/R things")
+                       unset = "path/to/NeoLifes_data")
 CODE_DIR <- normalizePath(getwd())   # the notebook's folder = repository root
 
 if (!dir.exists(DATA_DIR))
